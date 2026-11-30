@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "title": "Space groups",
+  "palette": [
+    { "title": "Next space group", "command": "space-groups.next", "words": "spaces zen workspace" },
+    { "title": "Previous space group", "command": "space-groups.prev", "words": "spaces zen workspace" },
+    { "title": "New space group", "command": "space-groups.new", "words": "spaces zen workspace" },
+    { "title": "Delete this space group", "command": "space-groups.delete", "words": "spaces zen workspace remove" }
+  ]
+}

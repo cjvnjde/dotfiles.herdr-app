@@ -39,7 +39,7 @@ replaced. After editing a file here, run:
 
 ```sh
 bash ~/dotfiles/herdr-app/setup.sh reload             # everything
-bash ~/dotfiles/herdr-app/setup.sh reload run-commands layouts/cjvnjde.json
+bash ~/dotfiles/herdr-app/setup.sh reload space-groups layouts/cjvnjde.json
 ```
 
 ## Where Herdr's documentation is
@@ -62,27 +62,27 @@ too. They're in `.gitignore`.
 
 | Item | Based on | What it does |
 |---|---|---|
-| `layouts/cjvnjde.json` | `main` | the layout: sidebar (machine select, spaces, agents), tab bar, panes, Files/Changes panel. Uses the mods below in place of the shipped ones |
-| `mods/machine-select` | new | the sidebar's machine button: a select: a popup list (**All machines**, This computer, each machine), one shown at a time; picking a row closes it. Sets shared `sidebar.machines` (unset = every machine, else a one-item list: `"local"` or a machine's name). Only shown once another machine is added (see `spaces-cjvnjde`) |
-| `mods/spaces-cjvnjde` | `spaces` | the spaces list, filtered by `sidebar.machines`; also hides the `machine-select` layout block (`layout.hide`) while this computer is the only machine, and shows it again when one is added |
-| `mods/agents-cjvnjde` | `agents` | the agents list, filtered by `sidebar.machines`; split by machine when more than one is shown |
-| `mods/tabs-cjvnjde` | `tabs` | the tab bar; **+** opens `new-menu-cjvnjde`; **▶ <last command>** reruns the project's last used Run command, its chevron opens `run-commands` under the button (right edges lined up). While one runs in the space it shows **● <name>** (click: its tab) and **■** (stop); it also does every stop (`run-commands.stopping`), since it's always shown: Ctrl-C, up to 5 s, then `terminal.kill` |
+| `layouts/cjvnjde.json` | `main` | the layout: sidebar (spaces, agents, group dots), tab bar, panes, Files/Changes panel. Uses the mods below in place of the shipped ones |
+| `mods/space-groups` | new | **space groups**, as in Zen's spaces: a row of dots at the bottom of the sidebar, one per group (Work, Personal, …); the spaces and agents lists show only the shown group's. Click a dot: that group and the space it showed last. Right-click: rename, color, move left/right, delete (its spaces go to the dot before it). **+** makes one; a new space joins the group you're in. Drag a space onto a dot (or space menu → Move to group…) to move it. A dot gets a mark when an agent in that group needs you. Picking a space elsewhere (an agent row, the picker, `space.next`) switches to its group. Commands for `keys.json` and the palette: `space-groups.next`, `.prev`, `.new`, `.delete`. At the row's right end: Settings (the row replaces Herdr's sidebar footer; Add machine is in Settings → Machines). State and every change to it: `groups.js`; this mod is its only writer (mods can't import each other's files, so the lists below keep short read-only copies: keep them in step) |
+| `mods/spaces-cjvnjde` | `spaces` | the spaces list, only the shown group's (header: its name). All on one machine: no machine header; when that's another machine, its name (and state when away) goes in the list's header, after the group's name. On more than one (machines with no spaces at all count, so you can start one there): a header per machine. A machine that needs a login or a reconnect keeps its header, where those are. Dragging a row out of the list sets shared `space-groups.drag` for the dots |
+| `mods/agents-cjvnjde` | `agents` | the agents list, only the shown group's; a header per machine only when they're on more than one |
+| `mods/menu-cjvnjde` | `menu` | the space right-click menu (opened by `spaces-cjvnjde`): Herdr's items plus **Move to group…** (`space-groups` with `props.move`) |
+| `mods/tabs-cjvnjde` | `tabs` | the tab bar; **+** opens `new-menu-cjvnjde`; Files and Changes open the side panel (remembered per space) |
 | `mods/new-menu-cjvnjde` | `new-menu` | the **+** menu: installed agents only; `HIDDEN` at the top lists keys never shown (`goose` is pressly/goose here, not the agent) |
-| `mods/run-commands` | new | Run dropdown and Add dialog (`props.add`): saved commands per **project** in shared `run-commands` (key: `[machine, git common dir]`, so all worktrees of a repo share them; else `[machine, folder]`), mapped from space ids in `run-commands.project`; each started in a new tab via `zsh -ic` (the dotfiles' `.zshrc` skips its deferred init when `ZSH_EXECUTION_STRING` is set, so mise is on PATH); the last one started is `run-commands.last` (an index), preselected in the dropdown (↑/↓, ↩, 1-9). A command's tab is found from its terminal (`herdr.space` label + argv ending in `zsh -ic <cmd>`); running = something other than that terminal's own shell in front. Running rows show ● and ■, picking one shows its tab; running one whose command ended replaces its old tab. `tabs-cjvnjde` has copies of `resolveProject` and the runs block: keep both in step |
 | `settings.json` | | zoom, sounds, fonts and theme for every layout (the settings screen writes this file too) |
 
 Shared state these mods use (in `~/.config/herdr-app/shared.json`, **not** in this repo):
-`sidebar.machines`, `run-commands`, `run-commands.last`, `run-commands.project`, `run-commands.started`, `run-commands.stopping`, `agents.sort`, `new-menu.agents`, `space.colors`,
-`sidebar.width`, `sidebar.collapsed`, `workspace.panels`. Saved Run commands therefore don't travel
-between machines, and neither do panel sizes (`layouts/.state/`).
+`space.groups`, `space-groups.drag`, `agents.sort`, `new-menu.agents`, `space.colors`,
+`sidebar.width`, `sidebar.collapsed`, `workspace.panels`. None of it travels between machines, and neither
+do panel sizes (`layouts/.state/`).
 
 ## Changing things (workflow for agents)
 
 1. **Edit the files here**, in `~/dotfiles/herdr-app`, not through `~/.config/herdr-app`. The two
    paths are the same files, but working here keeps git and the right paths in view.
 2. **Check every mod you touch**: `herdr-app check ~/.config/herdr-app/mods/<name>`. It loads the
-   mod once with no props, so it never runs a dialog's other states (`run-commands` with
-   `{add: true}`). Read those code paths with extra care.
+   mod once with no props, so it never runs a popup's other states (`space-groups` with
+   `props.menu` or `props.move`). Read those code paths with extra care.
 3. **Reload**: `bash ~/dotfiles/herdr-app/setup.sh reload <name>`.
 4. **Look**: `herdr-app status` lists errors. An invalid file leaves a `<name>.error` next to it
    (`layout.error`, `settings.error`, …) and the app keeps the last good version.
@@ -91,7 +91,7 @@ between machines, and neither do panel sizes (`layouts/.state/`).
 5. Popup and dialog sizes are set **by the caller** (`openOverlay({ width, height })`), not by the mod
    itself. So is a popup's place: it opens at the pointer (pushed back inside the window) unless
    given `at: { x, y }`, its top left in window points. To hang one under a button, take the
-   button's `e.bounds` in its `on_mouse_down` (see the Run button in `tabs-cjvnjde`).
+   button's `e.bounds` in its `on_mouse_down`.
 
 ### Changing a shipped mod or layout
 
@@ -127,7 +127,8 @@ only opened as a popup or dialog, or shown by a layout block). Then run `setup.s
   Give scrolling lists in popups a `max_h(...)` instead (this hid the Run list).
 - A `TextareaState`'s `change` event can't be relied on to redraw: don't enable or disable buttons
   from it. Check the value when the button is pressed.
-- `exec()` doesn't get mise's PATH. Run through `zsh -ic` (see `shellArgv` in `mods/run-commands`).
+- `exec()` doesn't get mise's PATH. Run through `zsh -ic <cmd>` (the dotfiles'
+  `.zshrc` skips its deferred init when `ZSH_EXECUTION_STRING` is set, so mise is on PATH).
 - Use `theme()` colors only, so light and dark themes both work.
 
 ## Escape hatch

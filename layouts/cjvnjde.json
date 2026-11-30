@@ -22,16 +22,6 @@
           "window_drag": true
         },
         {
-          "id": "machine-select",
-          "type": "block",
-          "content": {
-            "mod": "machine-select"
-          },
-          "size": {
-            "px": 38
-          }
-        },
-        {
           "id": "sidebar-lists",
           "type": "column",
           "children": [
@@ -60,16 +50,13 @@
           ]
         },
         {
-          "id": "sidebar-footer",
+          "id": "space-groups",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome",
-            "props": {
-              "footer": true
-            }
+            "mod": "space-groups"
           },
           "size": {
-            "px": 69
+            "px": 36
           }
         }
       ],

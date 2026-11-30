@@ -1,5 +1,6 @@
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
-// grouped by machine when more than one is known. After a space's name, the repo
+// only the shown space group's (mods/space-groups), under a header per machine once
+// the group has spaces on another machine. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 
@@ -40,6 +41,21 @@ const FALLBACK = 60000;
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
 const AT_ONCE = 6;
+
+// Space groups (mods/space-groups/groups.js keeps them; that mod is the only writer):
+// the group shown and whether a space is in it. A space not filed yet counts as the
+// shown group's. No groups stored: every space.
+function groupView() {
+  const s = shared("space.groups");
+  const list = Array.isArray(s?.list) ? s.list : [];
+  const cur = list.find((g) => g.id === s?.current) ?? list[0] ?? null;
+  const of = s?.of ?? {};
+  const has = (id) => !cur || !list.some((g) => g.id === of[id]) || of[id] === cur.id;
+  return { cur, count: list.length, of, has };
+}
+// A space row dragged out of this list, so a group's dot can take it.
+const DRAG = "space-groups.drag";
+const outside = (e) => Boolean(e.local_position && e.bounds) && (e.local_position.x < 0 || e.local_position.y < 0 || e.local_position.x > e.bounds.width || e.local_position.y > e.bounds.height);
 
 // Both runs, finished: a place isn't done while one of its runs still holds a slot.
 async function both(a, b) {
@@ -97,27 +113,9 @@ export default class Spaces extends View {
     const now = Date.now();
     const sp = spaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
-    this.syncMachineSelect(now, sp);
     const due = this.due(now, sp, panes());
     if (due.size) this.refreshGit(due, cx);
     if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now)) cx.notify();
-  }
-
-  // The machine select (mods/machine-select) only matters once there's another machine:
-  // its layout block is hidden while this computer is the only one, and shown again
-  // when one is added (or has spaces). Done from here, not machine-select itself, since a
-  // hidden block may not be drawn to bring itself back. Going back to one machine also
-  // clears the choice, so the lists aren't left filtered by a button that's gone.
-  syncMachineSelect(now, sp) {
-    const node = find(layout(), "machine-select");
-    if (!node) return;
-    const remote = machines().some((m) => m.name) || sp.some((s) => s.machine) || this.machines.length > 0;
-    if (!remote && shared("sidebar.machines") != null) setShared("sidebar.machines", null);
-    if (Boolean(node.hidden) === !remote) return;
-    // Asked already: give the layout a moment to say so before asking again.
-    if (this.machineSelect?.remote === remote && now - this.machineSelect.at < 2000) return;
-    this.machineSelect = { remote, at: now };
-    run(remote ? "layout.show" : "layout.hide", { id: "machine-select" });
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -305,7 +303,8 @@ export default class Spaces extends View {
 
   menu(w) {
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+    // menu-cjvnjde: Herdr's menu plus "Move to group…".
+    openOverlay({ mod: "menu-cjvnjde", kind: "popup", width: 200, height: 300, props: { tab: "space", target: { id: w.id } } });
   }
 
   orderingDue(now) {
@@ -353,32 +352,53 @@ export default class Spaces extends View {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
-  // The rows, under a header per machine once one isn't this computer.
-  grouped(t, collapsed) {
-    const rows = this.ordered();
+  // The shown group's rows. All on one machine: no machine header (another machine's
+  // name goes in the list's header instead, see `this.only`). On more: a header per machine.
+  grouped(t, collapsed, view) {
+    const all = this.ordered();
+    // A worktree whose checkout is in another group stands on its own here.
+    const rows = [];
+    let parent = null;
+    for (const r of all.filter((r) => view.has(r.w.id))) {
+      if (!r.tree) parent = r;
+      rows.push(!r.tree || parent?.g?.repo === r.g?.repo ? r : { ...r, tree: null });
+    }
+    rows.forEach((r, k) => { if (r.tree) r.tree = rows[k + 1]?.tree ? "├─" : "└─"; });
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
+    this.only = null;
     let before = 0;
-    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    // Machines shown in this group: ones its spaces are on, and ones with no spaces
+    // anywhere (just added, or in trouble), to start one there.
+    const known = [...new Set([...all.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    // A machine that's away has no spaces in spaces(), but the group still knows their ids.
+    const machineOfId = (id) => (id.includes("/") ? id.split("/")[0] : null);
+    const filed = Object.entries(view.of);
+    const anywhere = new Set([...spaces().map(s => s.machine ?? null), ...filed.map(([id]) => machineOfId(id))]);
+    const here = new Set([...rows.map(r => r.w.machine ?? null), ...filed.filter(([, g]) => g === view.cur?.id).map(([id]) => machineOfId(id))]);
+    const machineNames = [null, ...known].filter(m => here.has(m) || !anywhere.has(m));
+    const machineOf = m => this.machines.find(k => k.name === m) ?? this.reconnecting[m]?.machine;
+    // A machine to act on (a login, a reconnect) keeps its header, where those are.
+    const trouble = m => Boolean(m) && (machineOf(m)?.state === "needs_login" || this.rebuilt(machineOf(m)) || Boolean(this.reconnecting[m]));
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
         || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
-    if (!remote.length) {
-      if (loading(null) && !rows.length) return [loadingRow(null)];
+    if (machineNames.length <= 1 && !trouble(machineNames[0])) {
+      const m = machineNames[0] ?? null;
+      if (!rows.length) return [loading(m) ? loadingRow(m) : this.emptyGroup(t, collapsed, view)];
       this.activeAt = rows.findIndex(r => r.w.active);
+      // For the header: the machine, and how it is when it isn't connected.
+      if (m) {
+        const state = machineOf(m)?.state;
+        this.only = { name: m, state: state === "connected" ? null : (state ?? "asleep").replace(/_/g, " ") };
+      }
       return rows.map(draw);
     }
-    // Machine select (mods/machine-select): shared "sidebar.machines" is unset (every machine)
-    // or the ones shown ("local": this computer). None of those left: every machine.
-    const pick = shared("sidebar.machines");
-    const every = [null, ...remote];
-    const chosen = Array.isArray(pick) ? every.filter((m) => pick.includes(m ?? "local")) : [];
-    const machineNames = chosen.length ? chosen : every;
     return machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const repair = this.reconnecting[m];
@@ -439,6 +459,22 @@ export default class Spaces extends View {
       before += items.length;
       return items;
     });
+  }
+
+  // A group with no spaces yet: say so, and offer one.
+  emptyGroup(t, collapsed, view) {
+    const add = h_flex().id("group-new-space").h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
+      .text_size(12).text_color(t.dim).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+      .on_click(() => run("space.new"))
+      .when(collapsed, el => el.w(RAIL_CELL).justify_center().tooltip("New space")
+        .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
+          .child(svg("mods/workspace-chrome/plus.svg").size(10))))
+      .when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space"));
+    if (collapsed) return railCell(add);
+    return v_flex().flex_none().gap(2)
+      .child(div().px(8).pt(4).pb(4).text_size(11.5).text_color(t.dim)
+        .child(view.count > 1 ? `No spaces in ${view.cur?.name ?? "this group"} yet. Drag one onto its dot below, or start one.` : "No spaces yet."))
+      .child(add);
   }
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
@@ -552,7 +588,8 @@ export default class Spaces extends View {
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
-    const list = this.grouped(t, collapsed);
+    const view = groupView();
+    const list = this.grouped(t, collapsed, view);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {
@@ -561,10 +598,33 @@ export default class Spaces extends View {
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
+      // A row dragged out of the list: the group dots (mods/space-groups) can take it.
+      .on_window_mouse_move((e, cx) => {
+        if (this.pressed === null) return;
+        if (!e.pressed_button) { this.pressed = null; this.over = null; if (shared(DRAG) != null) setShared(DRAG, null); cx.notify(); return; }
+        if (e.pressed_button !== "left" || !outside(e)) return;
+        if (shared(DRAG) !== this.pressed) setShared(DRAG, this.pressed);
+        if (this.over !== null) { this.over = null; cx.notify(); }
+      })
+      .on_window_mouse_up("left", (e, cx) => {
+        if (shared(DRAG) != null) setShared(DRAG, null);
+        if (this.pressed !== null && outside(e)) { this.pressed = null; this.over = null; cx.notify(); }
+      })
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child("Spaces"))
+        // The group's name once there's more than one (with its dot's color), then the
+        // machine when all its spaces are on one other machine (and its state when away).
+        .when(!collapsed, el => el.child(h_flex().flex_1().min_w(0).gap(7).items_center()
+          .when(view.count > 1 && Boolean(view.cur), el => el
+            .child(div().size(7).flex_none().rounded_full().bg(view.cur.color?.startsWith("#") ? view.cur.color : (MARK[view.cur.color] ?? t[view.cur.color] ?? t.accent)))
+            .child(div().flex_shrink_0().max_w(150).truncate().text_color(t.muted).child(view.cur.name)))
+          .when(!(view.count > 1 && view.cur), el => el.child(div().flex_none().child("Spaces")))
+          .when(Boolean(this.only), el => el.child(h_flex().id("spaces-machine").min_w(0).gap(5).items_center().text_color(t.dim)
+            .tooltip(this.only.state ? `All on ${this.only.name} · ${this.only.state}` : `All on ${this.only.name}`)
+            .child(svg("mods/workspace-chrome/server.svg").size(12).flex_none())
+            .child(div().min_w(0).truncate().child(this.only.state ? `${this.only.name} · ${this.only.state}` : this.only.name))))))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(view.count > 1 && view.cur ? `New space in ${view.cur.name}` : "New space")
           .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.

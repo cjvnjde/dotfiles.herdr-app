@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, machines, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -227,18 +227,19 @@ export default class Agents extends View {
     // it, it gets no row of its own, unless it's pinned.
     const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
-    // Machine select (mods/machine-select): only the machines in shared "sidebar.machines"
-    // (unset: every one; "local": this computer). More than one shown: split by machine.
+    // Space groups (mods/space-groups): only agents in the shown group's spaces (a space
+    // not filed yet counts as the shown group's; an agent whose space isn't known stays).
+    // Split by machine (a header each) when they're on more than one, as the spaces list does.
     const spaceMachine = new Map(spaces().map((s) => [s.id, s.machine ?? null]));
     const machineOf = (a) => spaceMachine.get(a.space) ?? (a.address.includes("/") ? a.address.split("/")[0] : null);
-    const pick = shared("sidebar.machines");
-    const known = new Set(["local", ...machines().map((m) => m.name).filter(Boolean), ...spaces().map((s) => s.machine).filter(Boolean)]);
-    const chosen = Array.isArray(pick) ? pick.filter((k) => known.has(k)) : [];
-    const only = chosen.length ? new Set(chosen) : null;
-    if (only) list = list.filter((a) => only.has(machineOf(a) ?? "local"));
+    const groups = shared("space.groups");
+    const groupList = Array.isArray(groups?.list) ? groups.list : [];
+    const cur = groupList.find((g) => g.id === groups?.current) ?? groupList[0];
+    const filed = groups?.of ?? {};
+    const everywhere = list.length;
+    if (cur) list = list.filter((a) => !spaceMachine.has(a.space) || !groupList.some((g) => g.id === filed[a.space]) || filed[a.space] === cur.id);
     const machineKeys = [...new Set(list.map(machineOf))].sort((x, y) => (x === null ? -1 : y === null ? 1 : x.localeCompare(y)));
-    const many = !only || only.size > 1;
-    const split = many && (machines().some((m) => m.name) || machineKeys.some((m) => m !== null));
+    const split = machineKeys.length > 1;
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
     const byPriority = sort.id === "priority";
@@ -306,8 +307,6 @@ export default class Agents extends View {
     const row = (a, i, subs = []) => {
       const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
-      // An agent on another machine (`vps/t7`) says which.
-      const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       if (collapsed) {
         return h_flex()
           .id(`ag-${a.address}`)
@@ -371,7 +370,6 @@ export default class Agents extends View {
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
-        .when(Boolean(machine) && many && !split, el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
@@ -475,7 +473,9 @@ export default class Agents extends View {
         ),
       )
       .when(list.length === 0 && !collapsed, (el) =>
-        el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
+        el.child(div().px(12).text_size(12).text_color(t.dim).child(everywhere > 0 && groupList.length > 1
+          ? `No agents in ${cur.name}.`
+          : "No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
       .when(collapsed, (el) =>
