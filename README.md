@@ -63,7 +63,7 @@ too. They're in `.gitignore`.
 | Item | Based on | What it does |
 |---|---|---|
 | `layouts/cjvnjde.json` | `main` | the layout: sidebar (spaces, agents, group dots), tab bar, panes, Files/Changes panel. Uses the mods below in place of the shipped ones |
-| `mods/space-groups` | new | **space groups**, as in Zen's spaces: a row of dots at the bottom of the sidebar, one per group (Work, Personal, …); the spaces and agents lists show only the shown group's. Click a dot: that group and the space it showed last. Right-click: rename, color, move left/right, delete (its spaces go to the dot before it). **+** makes one; a new space joins the group you're in. Drag a space onto a dot (or space menu → Move to group…) to move it; a checkout's worktree spaces in the same group go with it (read from shared `space.worktrees`). A dot gets a mark when an agent in that group needs you. Picking a space elsewhere (an agent row, the picker, `space.next`) switches to its group. Commands for `keys.json` and the palette: `space-groups.next`, `.prev`, `.new`, `.delete`. At the row's right end: Settings (the row replaces Herdr's sidebar footer; Add machine is in Settings → Machines). Groups are the same on every computer running this setup (see *Space groups on more than one computer*). State and every change to it: `groups.js`, sharing: `share.js`; this mod is its only writer (mods can't import each other's files, so the lists below keep short read-only copies: keep them in step) |
+| `mods/space-groups` | new | **space groups**, as in Zen's spaces: a row of dots at the bottom of the sidebar, one per group (Work, Personal, …); the spaces and agents lists show only the shown group's. Click a dot: that group and the space it showed last. Right-click: rename, color, move left/right, delete (its spaces go to the dot before it). **+** makes one; a new space joins the group you're in. Drag a space onto a dot (or space menu → Move to group…) to move it; a checkout's worktree spaces in the same group go with it (read from shared `space.worktrees`). A dot gets a mark when an agent in that group needs you. Picking a space elsewhere (an agent row, the picker, `space.next`) switches to its group. Commands for `keys.json` and the palette: `space-groups.next`, `.prev`, `.new`, `.delete`. At the row's right end: Settings (the row replaces Herdr's sidebar footer; Add machine is in Settings → Machines). Each computer shows the groups on the machines it shows (see *Space groups on more than one computer*). State and every change to it: `groups.js`, sharing: `share.js`; this mod is its only writer (mods can't import each other's files, so the lists below keep short read-only copies: keep them in step) |
 | `mods/spaces-cjvnjde` | `spaces` | the spaces list, only the shown group's (header: its name). All on one machine: no machine header; when that's another machine, its name (and state when away) goes in the list's header, after the group's name. On more than one (machines with no spaces at all count, so you can start one there): a header per machine. A machine that needs a login or a reconnect keeps its header, where those are. Dragging a row out of the list sets shared `space-groups.drag` for the dots. Writes shared `space.worktrees` (each main checkout's worktree spaces, from its git looks) so a moved checkout takes its worktrees along |
 | `mods/agents-cjvnjde` | `agents` | the agents list, only the shown group's; a header per machine only when they're on more than one |
 | `mods/menu-cjvnjde` | `menu` | the space right-click menu (opened by `spaces-cjvnjde`): Herdr's items plus **Move to group…** (`space-groups` with `props.move`) |
@@ -80,11 +80,18 @@ do panel sizes (`layouts/.state/`), except the space groups, below.
 
 Herdr keeps spaces, their order, tabs and splits in each machine's core, so every screen connected to a
 machine sees them. It has no place for groups, so `space-groups` keeps its own file on each machine:
-`~/.config/herdr-app/space-groups.json`, with the group list and the group of **that machine's own spaces**
-(by their id there). A screen reads and writes the files of the machines it shows: this Mac shows its spaces
-and arch's, so it uses both files; arch's own screen shows only arch's spaces, so it uses only arch's file and
-never touches the Mac's assignments. It's the same everywhere: a group's name, color, order, deletion, and
-which group a space is in. The shown group and the space each group showed last stay per screen, as focus does.
+`~/.config/herdr-app/space-groups.json`, with every group (name, color, order) and what's on **that machine**:
+the group of each of its own spaces (by their id there) and the groups made on its screen. A screen reads and
+writes the files of the machines it shows: this Mac shows its spaces and arch's, so it uses both files; arch's
+own screen shows only arch's spaces, so it uses only arch's file and never touches the Mac's assignments.
+
+**Which groups a screen shows:** the groups on the machines it shows. A group is on a machine while that
+machine's spaces are in it, or when it was made on that machine's screen. So this Mac shows its own groups and
+every group with arch spaces; arch shows only groups with arch spaces (or made there). A group made here comes
+to arch when an arch space goes in, and leaves arch when the last one goes out. A space's group is shown on
+every screen that shows the space, so arch can only move its spaces into groups it shows. The same everywhere:
+a group's name, color, order, deletion (everywhere), and which group a space is in. The shown group and the
+space each group showed last stay per screen, as focus does.
 
 - Every second, a change made here goes out. Other screens' changes come in within 3 s while the window is in
   front, 30 s behind.

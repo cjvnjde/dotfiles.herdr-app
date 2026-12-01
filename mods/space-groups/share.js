@@ -1,20 +1,22 @@
 // Space groups on every screen. Each machine keeps a file, space-groups.json in its
-// ~/.config/herdr-app, with the group list and the group of each of ITS OWN spaces (by
-// the space's id on that machine). A screen reads and writes the files of the machines it
-// sees: a Mac that shows its own spaces and arch's uses both files, arch's own screen only
-// arch's. So the list travels through every file, and a space's group through its
-// machine's file, and a screen never touches spaces it can't see.
+// ~/.config/herdr-app, with every group (names, colors, order) and what's on THAT
+// machine: the group of each of its own spaces (by the space's id there) and the groups
+// made on its screen. A screen reads and writes the files of the machines it shows: a
+// Mac that shows its own spaces and arch's uses both files, arch's own screen only
+// arch's. So which groups a screen shows (groups.js: those on its machines) is the same
+// wherever that machine is shown, and a screen never touches spaces it can't see.
 //
-// Merging, the same on every screen: the newest list wins (listAt; a tie goes by content);
-// each space's newest choice wins (stamp; a tie goes to the file); deleted groups are
-// remembered (gone), so their spaces follow on screens that didn't see the delete.
-// Writes only land if the file is still as it was read: a screen that loses a race
-// merges again on the next round.
+// Merging, the same on every screen: the newest group list wins (listAt; a tie goes by
+// content); each space's newest choice wins (stamp; a tie goes to the file); groups made
+// on a machine add up; deleted groups are remembered (gone), so their spaces follow on
+// screens that didn't see the delete. Writes only land if the file is still as it was
+// read: a screen that loses a race merges again on the next round.
 //
-// A file: { v: 1, list, listAt, gone, of: { space id there: [group id, stamp] } }
+// A file: { v: 1, list (every group), listAt, gone, made: [group ids],
+//           of: { space id there: [group id, stamp] } }
 
 import { exec, readTextFile, writeTextFile, appHome, machines, spaces } from "herdr";
-import { read, write, canon, cleanList, plain, follow } from "./groups.js";
+import { read, write, canon, cleanList, plain, follow, LOCAL } from "./groups.js";
 
 const NAME = "space-groups.json";
 // Another machine's file, found there (its app folder, as appHome() is here).
@@ -54,7 +56,8 @@ export function parse(text) {
     if (Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "number") of[id] = [e[0], e[1]];
   }
   const gone = Object.fromEntries(Object.entries(plain(d.gone)).filter(([, g]) => typeof g === "string"));
-  return { v: 1, list: cleanList(d.list), listAt: typeof d.listAt === "number" ? d.listAt : 0, gone, of };
+  const made = Array.isArray(d.made) ? d.made.filter((g) => typeof g === "string") : [];
+  return { v: 1, list: cleanList(d.list), listAt: typeof d.listAt === "number" ? d.listAt : 0, gone, made, of };
 }
 
 const newer = (a, b) => a.listAt > b.listAt || (a.listAt === b.listAt && canon(a.list) > canon(b.list));
@@ -65,12 +68,13 @@ const machineOf = (id) => (id.includes("/") ? id.split("/")[0] : null);
 // read; `sp`: spaces(). Returns this screen's new state and the files to write.
 export function merge(st, files, sp, now = Date.now()) {
   st = JSON.parse(JSON.stringify(st));
-  let best = st;
+  let best = { list: st.all, listAt: st.listAt };
   for (const f of files) if (f.doc?.list.length && newer(f.doc, best)) best = f.doc;
   const gone = Object.assign({}, ...files.map((f) => f.doc?.gone ?? {}), st.gone);
   let list = best.list.filter((g) => !(g.id in gone));
   if (!list.length) { list = best.list.slice(0, 1); delete gone[list[0].id]; }
-  Object.assign(st, { list, listAt: best.listAt, gone });
+  Object.assign(st, { all: list, listAt: best.listAt, gone });
+  const ids = new Set(list.map((g) => g.id));
 
   // This screen's entries, through deletions; one whose group is unknown is dropped
   // (sync() files it again where it's shown).
@@ -83,6 +87,9 @@ export function merge(st, files, sp, now = Date.now()) {
 
   const writes = [];
   for (const { m, text, doc } of files) {
+    const key = m ?? LOCAL;
+    const made = [...new Set([...(doc?.made ?? []), ...(st.made[key] ?? [])])].filter((g) => ids.has(g)).sort();
+    st.made[key] = made;
     const prefix = m === null ? "" : `${m}/`;
     const live = new Set(sp.filter((s) => (s.machine ?? null) === m).map((s) => s.id.slice(prefix.length)));
     const fileOf = doc?.of ?? {};
@@ -103,7 +110,7 @@ export function merge(st, files, sp, now = Date.now()) {
       st.of[id] = g;
       st.stamp[id] = at;
     }
-    const next = { v: 1, list, listAt: st.listAt, gone, of };
+    const next = { v: 1, list, listAt: st.listAt, gone, made, of };
     if (!doc || canon(next) !== canon(doc)) writes.push({ m, text: JSON.stringify(next), expected: text });
   }
   return { st, writes };

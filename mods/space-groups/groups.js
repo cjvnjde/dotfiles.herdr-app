@@ -3,11 +3,18 @@
 // agents list show only its spaces. Imported by space-groups (the dots and their popups),
 // spaces-cjvnjde, agents-cjvnjde and menu-cjvnjde.
 //
-// Shared "space.groups" (this screen's copy; ./share.js keeps the first five in step
-// with the other screens, through a file on each machine):
-//   list:    [{ id, name, color }] in dot order
-//   listAt:  when the list last changed, on any screen (the newest list wins)
+// A group is on a machine when that machine's spaces are in it, or it was made on that
+// machine's screen. A screen shows the groups on the machines it shows: this Mac (its
+// spaces and arch's) shows arch's groups and its own; arch's own screen only arch's.
+// A space's group is shown on every screen that shows the space.
+//
+// Shared "space.groups" (this screen's copy; ./share.js keeps all, listAt, gone, made,
+// of and stamp in step with the other screens, through a file on each machine):
+//   all:     [{ id, name, color }] every group, in dot order
+//   list:    the groups this screen shows, in dot order (from the rest; what other mods read)
+//   listAt:  when `all` last changed, on any screen (the newest wins)
 //   gone:    { deleted group id: the group its spaces went to }
+//   made:    { machine ("local": this one): [group ids made on its screen] }
 //   of:      { space id: group id }
 //   stamp:   { space id: when it was put in its group; 0: filed by default, not chosen }
 //   last:    { group id: the space it showed last } (switching back shows it again; this screen's)
@@ -44,7 +51,7 @@ const untouched = (list) => !list.length || (list.length === 1 && list[0].id ===
 
 // The group `g` is now: itself, or where a deleted one's spaces went. Null: no such group.
 export function follow(st, g) {
-  const ids = new Set(st.list.map((x) => x.id));
+  const ids = new Set(st.all.map((x) => x.id));
   for (let n = 0; n < 32 && typeof g === "string" && !ids.has(g); n++) g = st.gone[g];
   return ids.has(g) ? g : null;
 }
@@ -53,21 +60,50 @@ export function follow(st, g) {
 // another screen's clock runs ahead.
 export const after = (prev) => Math.max(Date.now(), (Number(prev) || 0) + 1);
 
+export const LOCAL = "local";
+// The machine a space id is on: remote ids carry it ("arch/sp1…").
+export const machineOfId = (id) => (id.includes("/") ? id.split("/")[0] : LOCAL);
+
+// The groups on machine `m`: its spaces' groups and the ones made on its screen.
+export function groupsOn(st, m) {
+  const on = new Set(st.made[m] ?? []);
+  for (const [id, g] of Object.entries(st.of)) if (machineOfId(id) === m) on.add(g);
+  return on;
+}
+
+// The groups this screen shows, in dot order: the ones on the machines it shows
+// (away ones too). Never none: then the first group.
+function shownList(st) {
+  const on = new Set();
+  for (const m of new Set([LOCAL, ...machines().map((x) => x.name ?? LOCAL)])) for (const g of groupsOn(st, m)) on.add(g);
+  const list = st.all.filter((g) => on.has(g.id));
+  return list.length ? list : st.all.slice(0, 1);
+}
+
 // The stored state, whole and safe to change (a copy).
 export function read() {
   const s = plain(JSON.parse(JSON.stringify(shared(KEY) ?? {})));
-  const list = cleanList(s.list);
+  const all = cleanList("all" in s ? s.all : s.list);
   // Kept before groups were shared between screens: groups made here beat a screen
   // that never made any (1 vs 0); every later change carries its real time.
   const old = typeof s.listAt !== "number";
-  const rank = untouched(list) ? 0 : 1;
-  if (!list.length) list.push({ ...MAIN });
+  const rank = untouched(all) ? 0 : 1;
+  if (!all.length) all.push({ ...MAIN });
   const of = plain(s.of), stamp = plain(s.stamp);
   if (old) for (const id of Object.keys(of)) stamp[id] ??= rank;
-  const st = { list, listAt: old ? rank : s.listAt, gone: plain(s.gone), of, stamp, last: plain(s.last), current: s.current };
-  st.current = follow(st, s.current) ?? list[0].id;
+  const made = {};
+  for (const [m, gs] of Object.entries(plain(s.made))) if (Array.isArray(gs)) made[m] = gs.filter((g) => typeof g === "string");
+  // Kept before groups were per machine: they were made on the screen that shows
+  // other machines too, not on a machine's own screen (which only took them over).
+  if (!("made" in s) && (Object.keys(of).some((id) => id.includes("/")) || machines().some((m) => m.name))) made[LOCAL] = all.map((g) => g.id);
+  const st = { all, list: [], listAt: old ? rank : s.listAt, gone: plain(s.gone), made, of, stamp, last: plain(s.last), current: s.current };
+  st.list = shownList(st);
+  st.current = shown(st, follow(st, s.current)) ?? st.list[0].id;
   return st;
 }
+
+// `g` when this screen shows it, else null.
+const shown = (st, g) => (st.list.some((x) => x.id === g) ? g : null);
 
 // Keys sorted, so the same state always compares equal however it was stored.
 export function canon(v) {
@@ -76,19 +112,19 @@ export function canon(v) {
   return JSON.stringify(v ?? null);
 }
 
+// Saves `st`, with the shown list worked out again from it (a change can show or hide a group).
 export function write(st) {
-  const next = { list: st.list, listAt: st.listAt, gone: st.gone, of: st.of, stamp: st.stamp, last: st.last, current: st.current };
+  st.list = shownList(st);
+  st.current = shown(st, st.current) ?? st.list[0].id;
+  const next = { all: st.all, list: st.list, listAt: st.listAt, gone: st.gone, made: st.made, of: st.of, stamp: st.stamp, last: st.last, current: st.current };
   if (canon(next) !== canon(shared(KEY))) setShared(KEY, next);
 }
 
 // The part other screens get, to tell when there's something to send.
-export const signature = (st) => canon({ list: st.list, listAt: st.listAt, gone: st.gone, of: st.of, stamp: st.stamp });
+export const signature = (st) => canon({ all: st.all, listAt: st.listAt, gone: st.gone, made: st.made, of: st.of, stamp: st.stamp });
 
 export const groupOf = (st, id) => (st.list.some((g) => g.id === st.of[id]) ? st.of[id] : st.current);
 export const current = (st) => st.list.find((g) => g.id === st.current);
-
-// The machine a space id is on: remote ids carry it ("arch/sp1…").
-const machineOfId = (id) => (id.includes("/") ? id.split("/")[0] : "local");
 
 // Whether a machine's spaces can be seen now: an offline machine's spaces are missing
 // from spaces() but come back, so their places are kept.
@@ -123,13 +159,22 @@ export function sync(memo) {
   }
   for (const id of Object.keys(st.stamp)) if (!(id in st.of)) delete st.stamp[id];
   for (const [g, id] of Object.entries(st.last)) if (!groups.has(g) || (!ids.has(id) && visible(machineOfId(id)))) delete st.last[g];
+  const all = new Set(st.all.map((g) => g.id));
+  for (const m of Object.keys(st.made)) st.made[m] = st.made[m].filter((g) => all.has(g));
 
   for (const s of sp) {
     if (s.id in st.of) continue;
-    st.of[s.id] = st.current;
-    // Made here (a new space is shown at once): chosen. Arriving from another screen
-    // or a script: a default that the group it was given there beats.
-    st.stamp[s.id] = memo.seen && s.active ? Date.now() : 0;
+    // Made here (a new space is shown at once): chosen, into the group you're in.
+    // Arriving from another screen or a script: a default that the group it was given
+    // there beats, kept to one already on its machine so it adds no group there.
+    const mine = memo.seen && s.active;
+    let g = st.current;
+    if (!mine) {
+      const on = groupsOn(st, s.machine ?? LOCAL);
+      if (!on.has(g)) g = st.all.find((x) => on.has(x.id))?.id ?? g;
+    }
+    st.of[s.id] = g;
+    st.stamp[s.id] = mine ? Date.now() : 0;
   }
 
   const active = sp.find((s) => s.active);
@@ -186,10 +231,15 @@ export function moveSpace(spaceId, id) {
   const ids = new Set(moving(st, spaceId));
   for (const s of ids) { st.of[s] = id; st.stamp[s] = after(st.stamp[s]); }
   if (ids.has(st.last[from])) delete st.last[from];
+  const was = st.current;
   write(st);
+  if (from !== was) return;
+  // Its last spaces on this screen's machines moved out, the group you're in isn't
+  // shown any more: go along with them.
+  if (!st.list.some((g) => g.id === from)) { select(id); return; }
   const sp = spaces();
   const at = sp.findIndex((s) => s.active && ids.has(s.id));
-  if (at < 0 || from !== st.current) return;
+  if (at < 0) return;
   const near = sp.map((s, i) => ({ s, d: Math.abs(i - at) + (i < at ? 0 : 0.5) }))
     .filter(({ s }) => !ids.has(s.id) && groupOf(st, s.id) === from)
     .sort((a, b) => a.d - b.d)[0];
@@ -197,16 +247,19 @@ export function moveSpace(spaceId, id) {
 }
 
 // A new group at the end, "Group N" in its least used color. Returns its id.
+// It's on this machine (made on its screen), so it shows here, and on other screens
+// that show this machine.
 export function create(name) {
   const st = read();
-  const names = new Set(st.list.map((g) => g.name));
+  const names = new Set(st.all.map((g) => g.name));
   let n = st.list.length + 1;
   while (names.has(`Group ${n}`)) n++;
   const uses = (c) => st.list.filter((g) => g.color === c).length;
   const color = COLORS.reduce((best, c) => (uses(c) < uses(best) ? c : best));
   let id = `g${Date.now().toString(36)}`;
-  while (st.list.some((g) => g.id === id)) id += "x";
-  st.list.push({ id, name: name || `Group ${n}`, color });
+  while (st.all.some((g) => g.id === id)) id += "x";
+  st.all.push({ id, name: name || `Group ${n}`, color });
+  (st.made[LOCAL] ??= []).push(id);
   st.listAt = after(st.listAt);
   write(st);
   return id;
@@ -215,7 +268,7 @@ export function create(name) {
 // name or color.
 export function update(id, patch) {
   const st = read();
-  const g = st.list.find((x) => x.id === id);
+  const g = st.all.find((x) => x.id === id);
   if (!g) return;
   if (typeof patch.name === "string" && patch.name.trim()) g.name = patch.name.trim();
   if ("color" in patch) g.color = patch.color;
@@ -223,19 +276,23 @@ export function update(id, patch) {
   write(st);
 }
 
-// Moves a dot `by` places.
+// Moves a dot one place (`by`: -1 or 1) past its neighbor among the shown ones.
 export function shift(id, by) {
   const st = read();
   const i = st.list.findIndex((g) => g.id === id);
   const j = i + by;
   if (i < 0 || j < 0 || j >= st.list.length) return;
-  st.list.splice(j, 0, st.list.splice(i, 1)[0]);
+  const other = st.list[j].id;
+  const [g] = st.all.splice(st.all.findIndex((x) => x.id === id), 1);
+  const at = st.all.findIndex((x) => x.id === other);
+  st.all.splice(by < 0 ? at : at + 1, 0, g);
   st.listAt = after(st.listAt);
   write(st);
 }
 
-// Deletes a group; its spaces go to the dot before it (else after). Never the last one.
-// Remembered in `gone`, so its spaces on machines this screen can't see follow too.
+// Deletes a group everywhere; its spaces go to the dot before it (else after). Never the
+// last one shown. Remembered in `gone`, so its spaces on machines this screen can't see
+// follow too.
 export function remove(id) {
   const st = read();
   const i = st.list.findIndex((g) => g.id === id);
@@ -244,12 +301,13 @@ export function remove(id) {
   for (const [s, g] of Object.entries(st.of)) if (g === id) st.of[s] = to;
   st.gone[id] = to;
   st.listAt = after(st.listAt);
-  st.list.splice(i, 1);
+  st.all = st.all.filter((g) => g.id !== id);
+  for (const m of Object.keys(st.made)) st.made[m] = st.made[m].filter((g) => g !== id);
   delete st.last[id];
-  const shown = st.current === id;
-  if (shown) st.current = to;
+  const inIt = st.current === id;
+  if (inIt) st.current = to;
   write(st);
-  if (shown) select(to);
+  if (inIt) select(to);
 }
 
 // Where a deleted group's spaces would go.
