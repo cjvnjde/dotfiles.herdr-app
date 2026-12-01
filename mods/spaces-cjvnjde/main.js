@@ -55,6 +55,10 @@ function groupView() {
 }
 // A space row dragged out of this list, so a group's dot can take it.
 const DRAG = "space-groups.drag";
+// Each main checkout's worktree spaces ({ space id: [space ids] }), for space-groups:
+// moving a checkout to another group takes its worktrees along. This list is its only
+// writer, since only it knows the spaces' git.
+const WORKTREES = "space.worktrees";
 const outside = (e) => Boolean(e.local_position && e.bounds) && (e.local_position.x < 0 || e.local_position.y < 0 || e.local_position.x > e.bounds.width || e.local_position.y > e.bounds.height);
 
 // Both runs, finished: a place isn't done while one of its runs still holds a slot.
@@ -320,6 +324,13 @@ export default class Spaces extends View {
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
+    // Keys sorted, so a stored copy compares equal however it comes back.
+    const families = Object.fromEntries(list
+      .filter((r) => r.g && !r.g.linked)
+      .map((r) => [r.w.id, list.filter((k) => k.g?.linked && k.g.repo === r.g.repo).map((k) => k.w.id)])
+      .filter(([, kids]) => kids.length)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    if (JSON.stringify(families) !== JSON.stringify(shared(WORKTREES) ?? {})) setShared(WORKTREES, families);
     const out = [];
     const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
     for (const r of list) {

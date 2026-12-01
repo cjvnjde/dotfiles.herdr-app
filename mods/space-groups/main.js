@@ -2,11 +2,13 @@
 // per group of spaces (Work, Personal, …). Click a dot to show that group (and the
 // space it showed last); right-click it to rename it, color it, move it or delete it;
 // + makes one. Drag a space from the list onto a dot to move it there (or the space
-// menu's "Move to group…"). A dot that isn't shown gets a small mark when an agent
-// there needs you. At the right end, Settings (this row is the sidebar's footer).
+// menu's "Move to group…"); a checkout's worktrees in the group go with it. A dot
+// that isn't shown gets a small mark when an agent there needs you. At the right
+// end, Settings (this row is the sidebar's footer).
 //
 // The state and every change to it are in ./groups.js; this mod is its only writer
-// (spaces-cjvnjde and agents-cjvnjde read it to filter).
+// (spaces-cjvnjde and agents-cjvnjde read it to filter). ./share.js shares it with
+// Herdr on other computers, through a file on each machine.
 //
 // As a layout block it draws the dots. As an overlay: props().menu (a group id) is
 // that group's menu, props().move (a space id) the list of groups to move it to.
@@ -15,12 +17,17 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { spaces, theme, shared, layout, props, openOverlay, closeOverlay, nextCommand, checking, run, updates } from "herdr";
-import { DRAG, COLORS, fill, read, sync, select, step, moveSpace, create, update, shift, remove, heir, groupOf, urgency } from "./groups.js";
+import { spaces, theme, shared, layout, props, openOverlay, closeOverlay, nextCommand, checking, run, updates, window } from "herdr";
+import { DRAG, COLORS, fill, read, sync, select, step, moveSpace, moving, create, update, shift, remove, heir, groupOf, urgency, signature } from "./groups.js";
+import { share } from "./share.js";
 
 const ICONS = "mods/workspace-chrome";
 const CELL = 24;
 const ROW = 28;
+// How often the machines' files are looked at for other screens' changes: often while
+// this window is in front, rarely behind. A change made here goes out within a second.
+const SHARE_FRONT = 3000;
+const SHARE_BEHIND = 30000;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -60,8 +67,9 @@ export default class SpaceGroups extends View {
       return;
     }
     if (checking()) return;
+    this.round = { sig: null, at: 0, busy: false }; // the last round with the other screens
     // Following the shown space while the sidebar is hidden and nothing draws this.
-    cx.timer.every(1000, () => sync(this.memo));
+    cx.timer.every(1000, (cx) => { sync(this.memo); this.share(cx); });
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -76,6 +84,20 @@ export default class SpaceGroups extends View {
 
   async close() {
     if (this.kind === "menu") this.saveName();
+  }
+
+  // A round with the other screens (./share.js): now when something changed here,
+  // else when one is due.
+  share(cx) {
+    const s = this.round;
+    if (s.busy) return;
+    const every = window()?.active ? SHARE_FRONT : SHARE_BEHIND;
+    if (signature(read()) === s.sig && Date.now() - s.at < every) return;
+    s.busy = true;
+    cx.spawn(async () => {
+      try { await share(); } catch (e) { console.log(`space-groups: sharing failed: ${e?.message ?? e}`); }
+      Object.assign(s, { sig: signature(read()), at: Date.now(), busy: false });
+    });
   }
 
   saveName() {
@@ -233,6 +255,9 @@ export default class SpaceGroups extends View {
     const st = read();
     const space = spaces().find((s) => s.id === props()?.move);
     const mine = space ? groupOf(st, space.id) : null;
+    // Its worktrees go along (moveSpace): say so.
+    const along = space ? moving(st, space.id).length - 1 : 0;
+    const title = `Move ${space?.name ?? "space"}${along ? ` and its ${along === 1 ? "worktree" : `${along} worktrees`}` : ""} to`;
     const row = (i, key, lead, text, on) => h_flex().id(key).h(ROW).px(8).gap(8).flex_none().items_center().rounded(6)
       .when(i === this.sel, (el) => el.bg(t.selected))
       .on_mouse_move((_e, cx) => { if (this.sel !== i) { this.sel = i; cx.notify(); } })
@@ -243,7 +268,7 @@ export default class SpaceGroups extends View {
     const dot = (g) => h_flex().size(13).flex_none().items_center().justify_center().child(div().size(9).rounded_full().bg(fill(t, g.color)));
     return v_flex().id("sg-move").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .w_full().p(4).bg(t.popover).text_size(12.8).text_color(t.foreground)
-      .child(div().px(8).pt(4).pb(4).text_size(11).text_color(t.dim).truncate().child(`Move ${space?.name ?? "space"} to`))
+      .child(div().px(8).pt(4).pb(4).text_size(11).text_color(t.dim).truncate().child(title))
       .children(st.list.map((g, i) => row(i, `sg-to-${g.id}`, dot(g), g.name, g.id === mine)))
       .child(div().h(1).mx(4).my(4).flex_none().bg(t.border))
       .child(row(st.list.length, "sg-to-new", svg(`${ICONS}/plus.svg`).size(13).flex_none().text_color(t.muted), "New group", false));
