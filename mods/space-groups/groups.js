@@ -3,10 +3,12 @@
 // agents list show only its spaces. Imported by space-groups (the dots and their popups),
 // spaces-cjvnjde, agents-cjvnjde and menu-cjvnjde.
 //
-// A group is on a machine when that machine's spaces are in it, or it was made on that
-// machine's screen. A screen shows the groups on the machines it shows: this Mac (its
-// spaces and arch's) shows arch's groups and its own; arch's own screen only arch's.
-// A space's group is shown on every screen that shows the space.
+// A group is on a machine when that machine's spaces are in it; one with no spaces at
+// all is on the machine whose screen made it. A screen shows the groups on the machines
+// it shows: this Mac (its spaces and arch's) shows arch's groups and its own; arch's own
+// screen only arch's. A space's group is shown on every screen that shows the space. A
+// machine that can't be reached is left out until it's back: its spaces, and the groups
+// only its spaces are in.
 //
 // Shared "space.groups" (this screen's copy; ./share.js keeps all, listAt, gone, made,
 // of and stamp in step with the other screens, through a file on each machine):
@@ -71,11 +73,24 @@ export function groupsOn(st, m) {
   return on;
 }
 
-// The groups this screen shows, in dot order: the ones on the machines it shows
-// (away ones too). Never none: then the first group.
+// A remote machine that can't be reached now (`m`: a space's machine, or a machine key).
+// Herdr keeps its last known spaces in spaces(), but they can't be used until it's back,
+// so they're left out, and so are the groups only it has. Their places are kept.
+export const away = (m) => Boolean(m) && m !== LOCAL && machines().find((x) => x.name === m)?.layout === "unavailable";
+
+// The groups this screen shows, in dot order: the ones on the machines it shows (not
+// ones that can't be reached). Never none: then the first group.
 function shownList(st) {
-  const on = new Set();
-  for (const m of new Set([LOCAL, ...machines().map((x) => x.name ?? LOCAL)])) for (const g of groupsOn(st, m)) on.add(g);
+  const here = new Set([LOCAL, ...machines().map((x) => x.name ?? LOCAL)]);
+  const on = new Set(), used = new Set();
+  for (const [id, g] of Object.entries(st.of)) {
+    const m = machineOfId(id);
+    if (!here.has(m)) continue;
+    used.add(g);
+    if (!away(m)) on.add(g);
+  }
+  // Where it was made counts only while it has no spaces (that this screen knows of).
+  for (const m of here) if (!away(m)) for (const g of st.made[m] ?? []) if (!used.has(g)) on.add(g);
   const list = st.all.filter((g) => on.has(g.id));
   return list.length ? list : st.all.slice(0, 1);
 }
@@ -126,8 +141,8 @@ export const signature = (st) => canon({ all: st.all, listAt: st.listAt, gone: s
 export const groupOf = (st, id) => (st.list.some((g) => g.id === st.of[id]) ? st.of[id] : st.current);
 export const current = (st) => st.list.find((g) => g.id === st.current);
 
-// Whether a machine's spaces can be seen now: an offline machine's spaces are missing
-// from spaces() but come back, so their places are kept.
+// Whether a machine's spaces can be seen now: an offline machine's (its last known ones
+// in spaces(), or none while loading) may be out of date, so their places are kept.
 function visible(key) {
   const m = machines().find((x) => (x.name ?? "local") === key);
   return m ? m.layout === "ready" : key === "local";
@@ -137,6 +152,7 @@ function visible(key) {
 export function urgency(st = read()) {
   const out = {};
   for (const s of spaces()) {
+    if (away(s.machine)) continue;
     const g = groupOf(st, s.id);
     if ((RANK[s.status] ?? 0) > (RANK[out[g]] ?? 0)) out[g] = s.status;
   }
@@ -151,7 +167,7 @@ export function sync(memo) {
   const st = read();
   const sp = spaces();
   const ids = new Set(sp.map((s) => s.id));
-  const groups = new Set(st.list.map((g) => g.id));
+  const groups = new Set(st.all.map((g) => g.id));
   for (const [id, g] of Object.entries(st.of)) {
     const to = follow(st, g);
     if (!to || (!ids.has(id) && visible(machineOfId(id)))) delete st.of[id];
@@ -198,7 +214,7 @@ export function select(id) {
   write(st);
   const sp = spaces();
   if (sp.some((s) => s.active && groupOf(st, s.id) === id)) return;
-  const mine = sp.filter((s) => groupOf(st, s.id) === id);
+  const mine = sp.filter((s) => !away(s.machine) && groupOf(st, s.id) === id);
   const target = mine.find((s) => s.id === st.last[id]) ?? mine[0];
   if (target) run("space.select", { id: target.id });
 }
@@ -241,7 +257,7 @@ export function moveSpace(spaceId, id) {
   const at = sp.findIndex((s) => s.active && ids.has(s.id));
   if (at < 0) return;
   const near = sp.map((s, i) => ({ s, d: Math.abs(i - at) + (i < at ? 0 : 0.5) }))
-    .filter(({ s }) => !ids.has(s.id) && groupOf(st, s.id) === from)
+    .filter(({ s }) => !ids.has(s.id) && !away(s.machine) && groupOf(st, s.id) === from)
     .sort((a, b) => a.d - b.d)[0];
   if (near) run("space.select", { id: near.s.id });
 }

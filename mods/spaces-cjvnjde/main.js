@@ -367,10 +367,16 @@ export default class Spaces extends View {
   // name goes in the list's header instead, see `this.only`). On more: a header per machine.
   grouped(t, collapsed, view) {
     const all = this.ordered();
+    const machineOf = m => this.machines.find(k => k.name === m) ?? this.reconnecting[m]?.machine;
+    // A machine to act on (a login, a reconnect) keeps its header, where those are.
+    const trouble = m => Boolean(m) && (machineOf(m)?.state === "needs_login" || this.rebuilt(machineOf(m)) || Boolean(this.reconnecting[m]));
+    // A machine that can't be reached (and needs nothing from you) is left out whole: Herdr
+    // keeps its last known spaces in spaces(), but they can't be used until it's back.
+    const away = m => Boolean(m) && machines().find(k => k.name === m)?.layout === "unavailable" && !trouble(m);
     // A worktree whose checkout is in another group stands on its own here.
     const rows = [];
     let parent = null;
-    for (const r of all.filter((r) => view.has(r.w.id))) {
+    for (const r of all.filter((r) => view.has(r.w.id) && !away(r.w.machine))) {
       if (!r.tree) parent = r;
       rows.push(!r.tree || parent?.g?.repo === r.g?.repo ? r : { ...r, tree: null });
     }
@@ -384,15 +390,12 @@ export default class Spaces extends View {
     // Machines shown in this group: ones its spaces are on, and ones with no spaces
     // anywhere (just added, or in trouble), to start one there.
     const known = [...new Set([...all.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
-    // A machine that's away has no spaces in spaces(), but the group still knows their ids.
+    // The group also knows ids of spaces it can't see (on a machine not loaded yet).
     const machineOfId = (id) => (id.includes("/") ? id.split("/")[0] : null);
     const filed = Object.entries(view.of);
     const anywhere = new Set([...spaces().map(s => s.machine ?? null), ...filed.map(([id]) => machineOfId(id))]);
     const here = new Set([...rows.map(r => r.w.machine ?? null), ...filed.filter(([, g]) => g === view.cur?.id).map(([id]) => machineOfId(id))]);
-    const machineNames = [null, ...known].filter(m => here.has(m) || !anywhere.has(m));
-    const machineOf = m => this.machines.find(k => k.name === m) ?? this.reconnecting[m]?.machine;
-    // A machine to act on (a login, a reconnect) keeps its header, where those are.
-    const trouble = m => Boolean(m) && (machineOf(m)?.state === "needs_login" || this.rebuilt(machineOf(m)) || Boolean(this.reconnecting[m]));
+    const machineNames = [null, ...known].filter(m => !away(m) && (here.has(m) || !anywhere.has(m)));
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))

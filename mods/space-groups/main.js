@@ -18,7 +18,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { spaces, theme, shared, layout, props, openOverlay, closeOverlay, nextCommand, checking, run, updates, window } from "herdr";
-import { DRAG, COLORS, fill, read, sync, select, step, moveSpace, moving, create, update, shift, remove, heir, groupOf, urgency, signature } from "./groups.js";
+import { DRAG, COLORS, fill, read, sync, select, step, moveSpace, moving, create, update, shift, remove, heir, groupOf, urgency, signature, away } from "./groups.js";
 import { share } from "./share.js";
 
 const ICONS = "mods/workspace-chrome";
@@ -139,7 +139,7 @@ export default class SpaceGroups extends View {
     const on = g.id === st.current;
     const target = this.dropAt === g.id && g.id !== st.current;
     const mark = on ? null : attention(urgent[g.id]);
-    const count = spaces().filter((s) => groupOf(st, s.id) === g.id).length;
+    const count = spaces().filter((s) => !away(s.machine) && groupOf(st, s.id) === g.id).length;
     return div().id(`sg-${g.id}`).relative().size(CELL).flex_none().flex().items_center().justify_center().rounded(7)
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .when(target, (el) => el.bg(t.selected).border_1().border_color(t.accent))

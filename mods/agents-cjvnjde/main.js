@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, machines, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -236,6 +236,10 @@ export default class Agents extends View {
     const groupList = Array.isArray(groups?.list) ? groups.list : [];
     const cur = groupList.find((g) => g.id === groups?.current) ?? groupList[0];
     const filed = groups?.of ?? {};
+    // A machine that can't be reached: its agents are left out (Herdr keeps its last
+    // known ones, which can't be used until it's back), as the spaces list does.
+    const away = new Set(machines().filter((m) => m.name && m.layout === "unavailable").map((m) => m.name));
+    list = list.filter((a) => !away.has(machineOf(a)));
     const everywhere = list.length;
     if (cur) list = list.filter((a) => !spaceMachine.has(a.space) || !groupList.some((g) => g.id === filed[a.space]) || filed[a.space] === cur.id);
     const machineKeys = [...new Set(list.map(machineOf))].sort((x, y) => (x === null ? -1 : y === null ? 1 : x.localeCompare(y)));
