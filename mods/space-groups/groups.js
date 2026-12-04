@@ -7,8 +7,8 @@
 // all is on the machine whose screen made it. A screen shows the groups on the machines
 // it shows: this Mac (its spaces and arch's) shows arch's groups and its own; arch's own
 // screen only arch's. A space's group is shown on every screen that shows the space. A
-// machine that can't be reached is left out until it's back: its spaces, and the groups
-// only its spaces are in.
+// machine that can't be reached, or that's turned off (mods/machine-switch), is left out
+// until it's back: its spaces, and the groups only its spaces are in.
 //
 // Shared "space.groups" (this screen's copy; ./share.js keeps all, listAt, gone, made,
 // of and stamp in step with the other screens, through a file on each machine):
@@ -73,15 +73,29 @@ export function groupsOn(st, m) {
   return on;
 }
 
-// A remote machine that can't be reached now (`m`: a space's machine, or a machine key).
-// Herdr keeps its last known spaces in spaces(), but they can't be used until it's back,
-// so they're left out, and so are the groups only it has. Their places are kept.
-export const away = (m) => Boolean(m) && m !== LOCAL && machines().find((x) => x.name === m)?.layout === "unavailable";
+// Machines turned off on this computer ({ name: what it was }; mods/machine-switch is its
+// only writer). herdr-core has forgotten one until it's turned on again, so it's in
+// neither machines() nor spaces(); its spaces' groups are still in `of` here.
+const OFF = "machines.off";
+const turnedOff = () => plain(shared(OFF));
+
+// A remote machine whose spaces can't be used now (`m`: a space's machine, or a machine
+// key): it can't be reached (Herdr keeps its last known spaces in spaces()), or it's
+// turned off. They're left out, and so are the groups only it has. Their places are kept.
+// One that's back in machines() goes by its layout, even while its off record is still
+// there (being turned on, or added again in Settings).
+export function away(m) {
+  if (!m || m === LOCAL) return false;
+  const live = machines().find((x) => x.name === m);
+  return live ? live.layout === "unavailable" : Object.prototype.hasOwnProperty.call(turnedOff(), m);
+}
 
 // The groups this screen shows, in dot order: the ones on the machines it shows (not
-// ones that can't be reached). Never none: then the first group.
+// ones that can't be reached or are off). Never none: then the first group.
 function shownList(st) {
-  const here = new Set([LOCAL, ...machines().map((x) => x.name ?? LOCAL)]);
+  // A turned-off machine is still one this screen shows: a group its spaces are in is
+  // theirs, not an empty one made here, so it goes with them instead of staying as a dot.
+  const here = new Set([LOCAL, ...machines().map((x) => x.name ?? LOCAL), ...Object.keys(turnedOff())]);
   const on = new Set(), used = new Set();
   for (const [id, g] of Object.entries(st.of)) {
     const m = machineOfId(id);

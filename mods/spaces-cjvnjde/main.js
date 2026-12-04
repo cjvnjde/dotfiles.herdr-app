@@ -1,6 +1,7 @@
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // only the shown space group's (mods/space-groups), under a header per machine once
-// the group has spaces on another machine. After a space's name, the repo
+// the group has spaces on another machine (right-click one: machines on and off,
+// mods/machine-switch). After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
 
@@ -68,6 +69,14 @@ async function both(a, b) {
   if (failed) throw failed.reason;
   return done.map((d) => d.value);
 }
+
+// Machines turned off (mods/machine-switch, its only writer): { name: what it was }.
+// Their spaces are gone from spaces() until it's back, but keep their colors.
+const OFF = "machines.off";
+const offMachines = () => {
+  const v = shared(OFF);
+  return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+};
 
 // What a stored color name looks like on an avatar (the same in every mod
 // that draws space avatars): one strong color per hue, light and dark alike.
@@ -305,6 +314,11 @@ export default class Spaces extends View {
     });
   }
 
+  // Machines on and off, at the pointer.
+  machineMenu() {
+    openOverlay({ mod: "machine-switch", kind: "popup", width: 280, height: 360 });
+  }
+
   menu(w) {
     // A popup is as tall as its items; height is only the most.
     // menu-cjvnjde: Herdr's menu plus "Move to group…".
@@ -372,7 +386,14 @@ export default class Spaces extends View {
     const trouble = m => Boolean(m) && (machineOf(m)?.state === "needs_login" || this.rebuilt(machineOf(m)) || Boolean(this.reconnecting[m]));
     // A machine that can't be reached (and needs nothing from you) is left out whole: Herdr
     // keeps its last known spaces in spaces(), but they can't be used until it's back.
-    const away = m => Boolean(m) && machines().find(k => k.name === m)?.layout === "unavailable" && !trouble(m);
+    // So is one that's turned off (as groups.js `away`): herdr-core has forgotten it, but
+    // this.machines is only read now and then, and would keep its header until the next read.
+    const off = offMachines();
+    const away = m => {
+      if (!m) return false;
+      const live = machines().find(k => k.name === m);
+      return live ? live.layout === "unavailable" && !trouble(m) : Object.prototype.hasOwnProperty.call(off, m);
+    };
     // A worktree whose checkout is in another group stands on its own here.
     const rows = [];
     let parent = null;
@@ -426,6 +447,7 @@ export default class Spaces extends View {
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
         .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
+        .when(Boolean(m), el => el.on_mouse_down("right", () => this.machineMenu()))
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
           folded ? this.folded.delete(m) : this.folded.add(m);
@@ -593,7 +615,9 @@ export default class Spaces extends View {
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
     const ids = new Set(sp.map(p => p.id));
-    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
+    const off = offMachines();
+    const keep = id => ids.has(id) || (id.includes("/") && Object.prototype.hasOwnProperty.call(off, id.split("/")[0]));
+    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => keep(id)));
     let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
     for (const p of sp) {
       if (kept[p.id] || p.name === "~") continue;
@@ -635,6 +659,7 @@ export default class Spaces extends View {
           .when(!(view.count > 1 && view.cur), el => el.child(div().flex_none().child("Spaces")))
           .when(Boolean(this.only), el => el.child(h_flex().id("spaces-machine").min_w(0).gap(5).items_center().text_color(t.dim)
             .tooltip(this.only.state ? `All on ${this.only.name} · ${this.only.state}` : `All on ${this.only.name}`)
+            .on_mouse_down("right", () => this.machineMenu())
             .child(svg("mods/workspace-chrome/server.svg").size(12).flex_none())
             .child(div().min_w(0).truncate().child(this.only.state ? `${this.only.name} · ${this.only.state}` : this.only.name))))))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))

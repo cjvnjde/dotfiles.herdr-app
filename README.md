@@ -63,17 +63,18 @@ too. They're in `.gitignore`.
 | Item | Based on | What it does |
 |---|---|---|
 | `layouts/cjvnjde.json` | `main` | the layout: sidebar (spaces, agents, group dots), tab bar, panes, Files/Changes panel. Uses the mods below in place of the shipped ones |
-| `mods/space-groups` | new | **space groups**, as in Zen's spaces: a row of dots at the bottom of the sidebar, one per group (Work, Personal, …); the spaces and agents lists show only the shown group's. Click a dot: that group and the space it showed last. Right-click: rename, color, move left/right, delete (its spaces go to the dot before it). **+** makes one; a new space joins the group you're in. Drag a space onto a dot (or space menu → Move to group…) to move it; a checkout's worktree spaces in the same group go with it (read from shared `space.worktrees`). A dot gets a mark when an agent in that group needs you. Picking a space elsewhere (an agent row, the picker, `space.next`) switches to its group. Commands for `keys.json` and the palette: `space-groups.next`, `.prev`, `.new`, `.delete`. At the row's right end: Settings (the row replaces Herdr's sidebar footer; Add machine is in Settings → Machines). Each computer shows the groups on the machines it shows (see *Space groups on more than one computer*). State and every change to it: `groups.js`, sharing: `share.js`; this mod is its only writer (mods can't import each other's files, so the lists below keep short read-only copies: keep them in step) |
-| `mods/spaces-cjvnjde` | `spaces` | the spaces list, only the shown group's (header: its name). All on one machine: no machine header; when that's another machine, its name (and state when away) goes in the list's header, after the group's name. On more than one (machines with no spaces at all count, so you can start one there): a header per machine. A machine that needs a login or a reconnect keeps its header, where those are; one that's just unreachable is left out whole (spaces and header) until it's back. Dragging a row out of the list sets shared `space-groups.drag` for the dots. Writes shared `space.worktrees` (each main checkout's worktree spaces, from its git looks) so a moved checkout takes its worktrees along |
+| `mods/space-groups` | new | **space groups**, as in Zen's spaces: a row of dots at the bottom of the sidebar, one per group (Work, Personal, …); the spaces and agents lists show only the shown group's. Click a dot: that group and the space it showed last. Right-click: rename, color, move left/right, delete (its spaces go to the dot before it). **+** makes one; a new space joins the group you're in. Drag a space onto a dot (or space menu → Move to group…) to move it; a checkout's worktree spaces in the same group go with it (read from shared `space.worktrees`). A dot gets a mark when an agent in that group needs you. Picking a space elsewhere (an agent row, the picker, `space.next`) switches to its group. Commands for `keys.json` and the palette: `space-groups.next`, `.prev`, `.new`, `.delete`. At the row's right end: Machines (opens `machine-switch`; shown once there's another machine) and Settings (the row replaces Herdr's sidebar footer; Add machine is in Settings → Machines). Each computer shows the groups on the machines it shows (see *Space groups on more than one computer*). State and every change to it: `groups.js`, sharing: `share.js`; this mod is its only writer (mods can't import each other's files, so the lists below keep short read-only copies: keep them in step) |
+| `mods/spaces-cjvnjde` | `spaces` | the spaces list, only the shown group's (header: its name). All on one machine: no machine header; when that's another machine, its name (and state when away) goes in the list's header, after the group's name. On more than one (machines with no spaces at all count, so you can start one there): a header per machine. A machine that needs a login or a reconnect keeps its header, where those are; one that's just unreachable is left out whole (spaces and header) until it's back. Right-click a machine header (or the machine's name in the list's header): `machine-switch`. Keeps the colors of a turned-off machine's spaces (shared `machines.off`). Dragging a row out of the list sets shared `space-groups.drag` for the dots. Writes shared `space.worktrees` (each main checkout's worktree spaces, from its git looks) so a moved checkout takes its worktrees along |
 | `mods/agents-cjvnjde` | `agents` | the agents list, only the shown group's; a header per machine only when they're on more than one. An unreachable machine's agents are left out |
 | `mods/menu-cjvnjde` | `menu` | the space right-click menu (opened by `spaces-cjvnjde`): Herdr's items plus **Move to group…** (`space-groups` with `props.move`) |
 | `mods/tabs-cjvnjde` | `tabs` | the tab bar; **+** opens `new-menu-cjvnjde`; Files and Changes open the side panel (remembered per space) |
+| `mods/machine-switch` | new | **machines on and off**: a switch per machine. Off runs `hc machine rm` after saving what the machine was (target, `--via`, session) in shared `machines.off`, so Herdr doesn't connect to it at all; on runs `hc machine add` with those again. See *Turning a machine off*. Opens as a popup from the footer and from a machine header's right-click, and as a dialog from the palette ("Turn machines on or off"). The only writer of `machines.off` |
 | `mods/new-menu-cjvnjde` | `new-menu` | the **+** menu: installed agents only; `HIDDEN` at the top lists keys never shown (`goose` is pressly/goose here, not the agent) |
 | `settings.json` | | zoom, sounds, fonts and theme for every layout (the settings screen writes this file too) |
 
 Shared state these mods use (in `~/.config/herdr-app/shared.json`, **not** in this repo):
 `space.groups`, `space-groups.drag`, `space.worktrees`, `agents.sort`, `new-menu.agents`, `space.colors`,
-`sidebar.width`, `sidebar.collapsed`, `workspace.panels`. None of it travels between machines, and neither
+`sidebar.width`, `sidebar.collapsed`, `workspace.panels`, `machines.off`. None of it travels between machines, and neither
 do panel sizes (`layouts/.state/`), except the space groups, below.
 
 ### Space groups on more than one computer
@@ -104,9 +105,31 @@ space each group showed last stay per screen, as focus does.
 - **An unreachable machine is hidden completely** while Herdr reports its layout `unavailable`: its spaces
   (Herdr still lists the last ones it knew, but they can't be used), its agents, and the dots of groups only
   its spaces are in. Every assignment is kept, so it all comes back as it was. A machine that needs a login or
-  a reconnect keeps its header in the spaces list, where those are.
+  a reconnect keeps its header in the spaces list, where those are. The same goes for a machine that's turned
+  off (see *Turning a machine off*).
 - Both computers need this version of `mods/space-groups` (pull the dotfiles there and `setup.sh reload space-groups`).
   An older copy ignores the files, so its groups stay its own.
+
+### Turning a machine off
+
+Herdr keeps an ssh line open to every machine. That's a plain `ssh <host>`, so it gets every `LocalForward` in
+`~/.ssh/config` for that host and holds those ports here. arch's forwards held 127.0.0.1:15000–15100, so
+an `ssh arch` of your own couldn't bind them. herdr-core has no setting to disable a machine, so
+`machine-switch` turns one **off** by forgetting it (`hc machine rm`), which ends that line and frees its ports,
+and turns it **on** by adding it again under the same name (`hc machine add`).
+
+- What it was is saved in shared `machines.off` before it's removed, so it can always be turned back on.
+- Its terminals keep running there. Its spaces, tabs and splits live in its core, and its space groups in its
+  own file, so they all come back as they were. While it's off, its spaces, agents, header and the dots of groups
+  only its spaces are in are gone, as for an unreachable machine (space-groups keeps the assignments of a
+  machine it doesn't see). herdr-core no longer lists it, so `groups.js` goes by `machines.off`: a machine
+  there still counts as one this screen shows, only away (`away`). Without that, a group made here whose
+  spaces are all on it would stay as an empty dot. Its spaces keep their avatar colors.
+- Turning on can fail like any `hc machine add`: it needs a login, or its hc is older than this one. The error
+  shows under its row; run `hc machine add <target> --name <name>` in a terminal to answer, and the switch
+  picks it up.
+- A machine added again some other way (Settings → Machines) is taken off the list.
+- Only this computer stops connecting. arch's own screen and any other screen are unaffected.
 
 ## Changing things (workflow for agents)
 

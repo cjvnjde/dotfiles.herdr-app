@@ -4,7 +4,8 @@
 // + makes one. Drag a space from the list onto a dot to move it there (or the space
 // menu's "Move to group…"); a checkout's worktrees in the group go with it. A dot
 // that isn't shown gets a small mark when an agent there needs you. At the right
-// end, Settings (this row is the sidebar's footer).
+// end, Machines (on and off, mods/machine-switch; only once there's another machine)
+// and Settings (this row is the sidebar's footer).
 //
 // The state and every change to it are in ./groups.js; this mod is its only writer
 // (spaces-cjvnjde and agents-cjvnjde read it to filter). ./share.js shares it with
@@ -17,7 +18,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { spaces, theme, shared, layout, props, openOverlay, closeOverlay, nextCommand, checking, run, updates, window } from "herdr";
+import { spaces, machines, theme, shared, layout, props, openOverlay, closeOverlay, nextCommand, checking, run, updates, window } from "herdr";
 import { DRAG, COLORS, fill, read, sync, select, step, moveSpace, moving, create, update, shift, remove, heir, groupOf, urgency, signature, away } from "./groups.js";
 import { share } from "./share.js";
 
@@ -174,6 +175,13 @@ export default class SpaceGroups extends View {
     // Settings, with the dot the footer had when an update is ready.
     const settings = button("sg-settings", "settings", "Settings", () => run("app.settings"))
       .when(Boolean(updates().app.ready), (el) => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)));
+    // Machines on and off (mods/machine-switch keeps shared "machines.off"), once there's another one.
+    const offStore = shared("machines.off");
+    const off = offStore && typeof offStore === "object" && !Array.isArray(offStore) ? Object.keys(offStore).sort() : [];
+    const machineButton = machines().some((m) => m.name) || off.length
+      ? button("sg-machines", "server", off.length ? `Machines · off: ${off.join(", ")}` : "Machines: turn on or off",
+        () => openOverlay({ mod: "machine-switch", kind: "popup", width: 280, height: 360 }))
+      : null;
     if (compact) {
       // The rail: the shown group's dot (a mark when another group needs you), and Settings.
       const g = st.list.find((x) => x.id === st.current);
@@ -187,6 +195,7 @@ export default class SpaceGroups extends View {
       .child(h_flex().flex_1().min_w(0).gap(2).items_center().overflow_x_hidden()
         .children(st.list.map((g) => this.dot(g, st, urgent, t, false))))
       .child(button("sg-new", "plus", "New group", () => this.newGroup()))
+      .when(Boolean(machineButton), (el) => el.child(machineButton))
       .child(settings);
   }
 

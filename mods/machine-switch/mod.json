@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Machines on and off",
+  "overlay": { "kind": "dialog", "width": 320 },
+  "palette": [
+    { "title": "Turn machines on or off", "command": "mod.open", "args": { "name": "machine-switch" }, "words": "machines remote ssh disconnect disable ports" }
+  ]
+}
